@@ -26,34 +26,16 @@ func init() {
 
 // ProviderOptions represents additional options for the OpenAI-compatible provider.
 type ProviderOptions struct {
-	User            *string                 `json:"user"`
-	ReasoningEffort *openai.ReasoningEffort `json:"reasoning_effort"`
+	User             *string                 `json:"user"`
+	ReasoningEffort  *openai.ReasoningEffort `json:"reasoning_effort"`
+	IncludeReasoning *bool                   `json:"include_reasoning"`
 }
 
 // ReasoningData represents reasoning data for OpenAI-compatible provider.
+// Supports both "reasoning_content" (OpenAI) and "reasoning" (vLLM) field names.
 type ReasoningData struct {
+	Reasoning        string `json:"reasoning"`
 	ReasoningContent string `json:"reasoning_content"`
-}
-
-// UnmarshalJSON implements custom JSON unmarshaling that supports both
-// "reasoning_content" (OpenAI) and "reasoning" (vLLM) field names.
-func (r *ReasoningData) UnmarshalJSON(data []byte) error {
-	type alias ReasoningData // Avoid recursion
-	var a alias
-	if err := json.Unmarshal(data, &a); err != nil {
-		return err
-	}
-	// If reasoning_content is empty, try the "reasoning" field (vLLM format)
-	if a.ReasoningContent == "" {
-		var vllmFormat struct {
-			Reasoning string `json:"reasoning"`
-		}
-		if err := json.Unmarshal(data, &vllmFormat); err == nil {
-			a.ReasoningContent = vllmFormat.Reasoning
-		}
-	}
-	*r = ReasoningData(a)
-	return nil
 }
 
 // Options implements the ProviderOptions interface.

@@ -47,6 +47,11 @@ func PrepareCallFunc(_ fantasy.LanguageModel, params *openaisdk.ChatCompletionNe
 	if providerOptions.User != nil {
 		params.User = param.NewOpt(*providerOptions.User)
 	}
+	if providerOptions.IncludeReasoning != nil && *providerOptions.IncludeReasoning {
+		params.SetExtraFields(map[string]any{
+			"include_reasoning": true,
+		})
+	}
 	return nil, nil
 }
 
@@ -54,13 +59,19 @@ func PrepareCallFunc(_ fantasy.LanguageModel, params *openaisdk.ChatCompletionNe
 func ExtraContentFunc(choice openaisdk.ChatCompletionChoice) []fantasy.Content {
 	var content []fantasy.Content
 	reasoningData := ReasoningData{}
-	err := json.Unmarshal([]byte(choice.Message.RawJSON()), &reasoningData)
+	rawJSON := choice.Message.RawJSON()
+	err := json.Unmarshal([]byte(rawJSON), &reasoningData)
 	if err != nil {
 		return content
 	}
-	if reasoningData.ReasoningContent != "" {
+	// Check both "reasoning" (vLLM) and "reasoning_content" (OpenAI) fields
+	reasoningText := reasoningData.Reasoning
+	if reasoningText == "" {
+		reasoningText = reasoningData.ReasoningContent
+	}
+	if reasoningText != "" {
 		content = append(content, fantasy.ReasoningContent{
-			Text: reasoningData.ReasoningContent,
+			Text: reasoningText,
 		})
 	}
 	return content
@@ -88,7 +99,8 @@ func StreamExtraFunc(chunk openaisdk.ChatCompletionChunk, yield func(fantasy.Str
 
 	for inx, choice := range chunk.Choices {
 		reasoningData := ReasoningData{}
-		err := json.Unmarshal([]byte(choice.Delta.RawJSON()), &reasoningData)
+		rawJSON := choice.Delta.RawJSON()
+		err := json.Unmarshal([]byte(rawJSON), &reasoningData)
 		if err != nil {
 			yield(fantasy.StreamPart{
 				Type:  fantasy.StreamPartTypeError,
@@ -114,11 +126,16 @@ func StreamExtraFunc(chunk openaisdk.ChatCompletionChunk, yield func(fantasy.Str
 				Delta: reasoningContent,
 			})
 		}
-		if reasoningData.ReasoningContent != "" {
+		// Check both "reasoning" (vLLM) and "reasoning_content" (OpenAI) fields
+		reasoningText := reasoningData.Reasoning
+		if reasoningText == "" {
+			reasoningText = reasoningData.ReasoningContent
+		}
+		if reasoningText != "" {
 			if !reasoningStarted {
 				ctx[reasoningStartedCtx] = true
 			}
-			return ctx, emitEvent(reasoningData.ReasoningContent)
+			return ctx, emitEvent(reasoningText)
 		}
 		if reasoningStarted && (choice.Delta.Content != "" || len(choice.Delta.ToolCalls) > 0) {
 			ctx[reasoningStartedCtx] = false
